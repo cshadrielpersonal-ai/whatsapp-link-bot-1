@@ -126,69 +126,64 @@ async function downloadYouTubeVideo(youtubeUrl) {
 }
 
 async function askAI(chatId, prompt) {
-  try {
-    if (!chatHistory.has(chatId)) chatHistory.set(chatId, []);
-    const history = chatHistory.get(chatId);
+  if (!chatHistory.has(chatId)) chatHistory.set(chatId, []);
+  const history = chatHistory.get(chatId);
+  history.push({ role: "user", parts: [{ text: prompt }] });
 
-    history.push({ role: "user", parts: [{ text: prompt }] });
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + apiKey;
-
-    const payload = JSON.stringify({
-      contents: history,
-      generationConfig: {
-        maxOutputTokens: 400
-      }
-    });
-
-    const response = await new Promise((resolve, reject) => {
-      const child = execFile("curl", [
-        "-s",
-        "-m", "30",
-        "-X", "POST",
-        endpoint,
-        "-H", "Content-Type: application/json",
-        "--data-binary", "@-"
-      ], (error, stdout, stderr) => {
-        if (error && !stdout) return reject(error);
-        resolve(stdout);
-      });
-
-      child.stdin.write(payload);
-      child.stdin.end();
-    });
-
-    if (!response || !response.trim()) {
-      return "⚠️ Request timed out. Please try again.";
-    }
-
-    const data = JSON.parse(response);
-
-    if (data.error) {
-      console.error("[AI Error API]:", data.error.message || JSON.stringify(data.error));
-      return "⚠️ " + (data.error.message || "API error.");
-    }
-
-    const candidate = data.candidates?.[0]?.content?.parts;
-    let replyText = "";
-    if (Array.isArray(candidate)) {
-      replyText = candidate.map(p => p.text || "").join("").trim();
-    }
-
-    if (!replyText) replyText = "No response generated.";
-
-    history.push({ role: "model", parts: [{ text: replyText }] });
-
-    if (history.length > MAX_HISTORY) {
-      chatHistory.set(chatId, history.slice(-MAX_HISTORY));
-    }
-
-    return replyText;
-  } catch (err) {
-    console.error("[AI Error]:", err.message || err);
-    return "Server busy. Please try again.";
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    history.pop();
+    return "⚠️ GEMINI_API_KEY is missing on the server.";
   }
+
+  const models = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-2.5-flash",
+    "gemini-3.5-flash-lite"
+  ];
+
+  let lastErr = "Server busy. Please try again.";
+
+  for (const model of models) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(20000),
+          body: JSON.stringify({
+            contents: history,
+            generationConfig: { maxOutputTokens: 600 }
+          })
+        }
+      );
+      const data = await res.json();
+      if (res.ok) {
+        const replyText = data.candidates?.[0]?.content?.parts
+          ?.map(p => p.text || "")
+          .join("")
+          .trim();
+        if (replyText) {
+          history.push({ role: "model", parts: [{ text: replyText }] });
+          if (history.length > MAX_HISTORY) {
+            chatHistory.set(chatId, history.slice(-MAX_HISTORY));
+          }
+          return replyText;
+        }
+      }
+      lastErr = data.error?.message || `HTTP ${res.status}`;
+      if (res.status === 503 || res.status === 429 || res.status === 404) continue;
+      break;
+    } catch (err) {
+      lastErr = err.message || "Request failed";
+    }
+  }
+
+  history.pop();
+  console.error("[AI Error]:", lastErr);
+  return "⚠️ " + lastErr;
 }
 
 const MENU_TEXT = `╭─〔 Shiroine 〕
