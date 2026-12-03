@@ -1,5 +1,5 @@
 import {
-  fetchLatestBaileysVersion, execSync } from "child_process";
+  execSync } from "child_process";
 import http from 'http';
 
 const PORT = process.env.PORT || 3000;
@@ -12,7 +12,8 @@ http.createServer((req, res) => {
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
 import { 
-  makeWASocket, 
+  makeWASocket,
+  fetchLatestBaileysVersion, 
   useMultiFileAuthState, 
   DisconnectReason, 
   Browsers, 
