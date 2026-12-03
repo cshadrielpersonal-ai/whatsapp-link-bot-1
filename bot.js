@@ -206,8 +206,11 @@ const MENU_TEXT = `╭─〔 Shiroine 〕
 
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState("./session_auth");
+  const { version } = await fetchLatestBaileysVersion();
+  console.log("[WA] Using WhatsApp Web version:", version.join("."));
 
   const sock = makeWASocket({
+    version,
     auth: {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger),
@@ -246,7 +249,7 @@ async function startBot() {
     if (connection === "close") {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       if (statusCode !== DisconnectReason.loggedOut) {
-        console.log("Reconnecting in 3s...");
+        console.log("[Disconnect] Code:", statusCode, lastDisconnect?.error?.message || "", "- Reconnecting in 3s...");
         setTimeout(() => startBot(), 3000);
       } else {
         console.log("[Status] Logged out. Delete session_auth and run again.");
