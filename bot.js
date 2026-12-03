@@ -145,24 +145,36 @@ async function askAI(chatId, prompt) {
     "gemini-3.5-flash-lite"
   ];
 
+  const payload = JSON.stringify({
+    contents: history,
+    generationConfig: { maxOutputTokens: 600 }
+  });
+
   let lastErr = "Server busy. Please try again.";
 
   for (const model of models) {
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(20000),
-          body: JSON.stringify({
-            contents: history,
-            generationConfig: { maxOutputTokens: 600 }
-          })
-        }
-      );
-      const data = await res.json();
-      if (res.ok) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const response = await new Promise((resolve, reject) => {
+        const child = execFile("curl", [
+          "-4",
+          "-s",
+          "-m", "25",
+          "-X", "POST",
+          endpoint,
+          "-H", "Content-Type: application/json",
+          "--data-binary", "@-"
+        ], (error, stdout) => {
+          if (error && !stdout) return reject(error);
+          resolve(stdout);
+        });
+        child.stdin.write(payload);
+        child.stdin.end();
+      });
+
+      if (!response || !response.trim()) continue;
+      const data = JSON.parse(response);
+      if (!data.error) {
         const replyText = data.candidates?.[0]?.content?.parts
           ?.map(p => p.text || "")
           .join("")
@@ -175,8 +187,10 @@ async function askAI(chatId, prompt) {
           return replyText;
         }
       }
-      lastErr = data.error?.message || `HTTP ${res.status}`;
-      if (res.status === 503 || res.status === 429 || res.status === 404) continue;
+      lastErr = data.error?.message || "API error";
+      if (lastErr.includes("503") || lastErr.includes("429") || lastErr.includes("not found") || lastErr.toLowerCase().includes("high demand")) {
+        continue;
+      }
       break;
     } catch (err) {
       lastErr = err.message || "Request failed";
